@@ -1,7 +1,7 @@
 // Deprecated: This module is replaced by github.com/ory/keto/gen/go. Please update your imports to use the new module path.
 module github.com/ory/keto/proto
 
-go 1.26
+go 1.27.0
 
 require (
 	github.com/stretchr/testify v1.10.0
