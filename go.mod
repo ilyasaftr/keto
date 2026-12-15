@@ -8,7 +8,7 @@ replace (
 )
 
 require (
-	connectrpc.com/connect v1.20.0
+	connectrpc.com/connect v1.21.1
 	connectrpc.com/grpchealth v1.4.1-0.20260420170649-371aedad91aa
 	connectrpc.com/grpcreflect v1.3.0
 	github.com/cenkalti/backoff/v3 v3.2.2
