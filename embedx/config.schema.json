@@ -461,9 +461,9 @@
       "type": "object",
       "properties": {
         "pagination": {
-          "description": "Pagination secrets are used to encrypt pagination tokens. The first secret is used for encryption, while all others are used for decryption. This allows you to rotate the encryption key without invalidating all existing pagination tokens.",
+          "description": "Pagination secrets are required to serve: Keto refuses to start without at least one secret of at least 16 characters, and there is no default secret. Each secret is stretched with HKDF-SHA-512 into the AES-256-GCM key that seals pagination tokens. The first secret is used for encryption, while all others are used for decryption. This allows you to rotate the encryption key without invalidating all existing pagination tokens.",
           "type": "array",
-          "minLength": 1,
+          "minItems": 1,
           "items": {
             "type": "string",
             "minLength": 16

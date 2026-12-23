@@ -4,7 +4,6 @@
 package cmdx
 
 import (
-	"crypto/tls"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -18,6 +17,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/ory/x/httpx"
+	"github.com/ory/x/tlsx"
 )
 
 const (
@@ -109,9 +109,7 @@ func NewClient(cmd *cobra.Command) (*http.Client, *url.URL, error) {
 
 	rt := httpx.NewTransportWithHeader(header)
 	rt.RoundTripper = &http.Transport{
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: skipVerify, //nolint:gosec // This is a false positive
-		},
+		TLSClientConfig: tlsx.ClientTLSConfig(skipVerify),
 	}
 	hc.Transport = rt
 	return hc, u, nil

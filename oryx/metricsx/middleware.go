@@ -5,7 +5,7 @@ package metricsx
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"math"
 	"net/http"
@@ -59,9 +59,10 @@ type Service struct {
 	mem *MemoryStatistics
 }
 
-// Hash returns a hashed string of the value.
+// Hash returns the SHA-512 hex digest of the value (CNSA-2.0-aligned
+// default hash). It is an identifier hash, not a MAC.
 func Hash(value string) string {
-	sha := sha256.Sum256([]byte(value))
+	sha := sha512.Sum512([]byte(value))
 	return hex.EncodeToString(sha[:])
 }
 

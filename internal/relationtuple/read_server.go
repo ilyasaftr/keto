@@ -69,7 +69,10 @@ func (h *ReadHandler) ListRelationTuples(ctx context.Context, req *connect.Reque
 		return nil, err
 	}
 
-	paginationKeys := h.d.Config(ctx).PaginationEncryptionKeys()
+	paginationKeys, err := h.d.Config(ctx).PaginationEncryptionKeys()
+	if err != nil {
+		return nil, err
+	}
 	pageOpts := make([]keysetpagination.Option, 0, 2)
 	if req.Msg.PageSize > 0 {
 		pageOpts = append(pageOpts, keysetpagination.WithSize(int(req.Msg.PageSize)))
@@ -94,7 +97,11 @@ func (h *ReadHandler) ListRelationTuples(ctx context.Context, req *connect.Reque
 		RelationTuples: make([]*rts.RelationTuple, len(ir)),
 	}
 	if !nextPage.IsLast() {
-		resp.NextPageToken = nextPage.PageToken().Encrypt(paginationKeys)
+		nextPageToken, err := nextPage.PageToken().Encrypt(paginationKeys)
+		if err != nil {
+			return nil, err
+		}
+		resp.NextPageToken = nextPageToken
 	}
 	for i, r := range relations {
 		resp.RelationTuples[i] = r.ToProto()
@@ -140,7 +147,11 @@ func (h *ReadHandler) getRelations(w http.ResponseWriter, r *http.Request) {
 	}
 	l.Debug("querying relationships")
 
-	paginationKeys := h.d.Config(ctx).PaginationEncryptionKeys()
+	paginationKeys, err := h.d.Config(ctx).PaginationEncryptionKeys()
+	if err != nil {
+		h.d.Writer().WriteError(w, r, err)
+		return
+	}
 	paginationOpts, err := keysetpagination.ParseQueryParams(paginationKeys, q)
 	if err != nil {
 		h.d.Writer().WriteError(w, r, herodot.ErrBadRequest().WithError(err.Error()))
@@ -168,7 +179,12 @@ func (h *ReadHandler) getRelations(w http.ResponseWriter, r *http.Request) {
 		RelationTuples: relations,
 	}
 	if !nextPage.IsLast() {
-		resp.NextPageToken = nextPage.PageToken().Encrypt(paginationKeys)
+		nextPageToken, err := nextPage.PageToken().Encrypt(paginationKeys)
+		if err != nil {
+			h.d.Writer().WriteError(w, r, err)
+			return
+		}
+		resp.NextPageToken = nextPageToken
 	}
 
 	h.d.Writer().Write(w, r, resp)

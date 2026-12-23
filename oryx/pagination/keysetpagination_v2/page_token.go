@@ -4,7 +4,6 @@
 package keysetpagination
 
 import (
-	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -24,11 +23,6 @@ import (
 // system secret), ciphertexts from that context are rejected as page tokens
 // and vice versa.
 const pageTokenContext = "ory/keysetpagination_v2/page_token"
-
-// fallbackEncryptionKey seals page tokens when no pagination secrets are
-// configured. It is well known, so those tokens are only obfuscated, not
-// authenticated. Configure pagination secrets to authenticate tokens.
-var fallbackEncryptionKey [32]byte
 
 type (
 	PageToken struct {
@@ -64,23 +58,23 @@ type (
 
 func (t PageToken) Columns() []Column { return t.cols }
 
-// Encrypt encrypts the page token using the first key in the provided keyset.
-// It uses a fallback key if no keys are provided.
-func (t PageToken) Encrypt(keys [][32]byte) string {
-	key := fallbackEncryptionKey
-	if len(keys) > 0 {
-		key = keys[0]
+// ErrNoPaginationKeys is returned when a page token would have to be sealed
+// or opened without a configured pagination secret. There is deliberately
+// no fallback key: an unauthenticated token must never be issued or
+// accepted (fail closed).
+var ErrNoPaginationKeys = errors.New("no pagination encryption keys configured: set secrets.pagination")
+
+// Encrypt encrypts the page token using the first key in the provided
+// keyset. It fails closed when no keys are configured.
+func (t PageToken) Encrypt(keys [][32]byte) (string, error) {
+	if len(keys) == 0 {
+		return "", errors.WithStack(ErrNoPaginationKeys)
 	}
-	enc, err := t.encrypt(key)
+	enc, err := t.encrypt(keys[0])
 	if err != nil {
-		// This should basically never happen, only if reading from the random source or marshaling the token fails.
-		// In both cases, we have a bigger problem than just not being able to generate the page token.
-		// Therefore, if we do get an error, there is no point in returning it to the client,
-		// as we already have a working result set. With this string, the next page will return an error,
-		// but that is better than breaking the current page.
-		return "internal error: failed to generate page token"
+		return "", err
 	}
-	return enc
+	return enc, nil
 }
 
 func (t PageToken) MarshalJSON() ([]byte, error) {
@@ -185,14 +179,9 @@ func (t *PageToken) encrypt(key [32]byte) (string, error) {
 		return "", errors.Wrap(err, "cannot create AEAD")
 	}
 
-	// The nonce is prepended to the ciphertext. AEADs that manage the nonce
-	// internally report a nonce size of zero, so this also covers them.
-	nonce := make([]byte, a.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", errors.Wrap(err, "cannot generate nonce")
-	}
-
-	return base64.URLEncoding.EncodeToString(a.Seal(nonce, nonce, raw, []byte(pageTokenContext))), nil
+	// The AEAD manages its random nonce internally and prepends it to the
+	// ciphertext (see oryx/aead).
+	return base64.URLEncoding.EncodeToString(a.Seal(nil, nil, raw, []byte(pageTokenContext))), nil
 }
 
 func (t *PageToken) decrypt(key [32]byte, s string) error {
@@ -207,14 +196,7 @@ func (t *PageToken) decrypt(key [32]byte, s string) error {
 
 	dec, err := openAEAD(key, raw)
 	if err != nil {
-		// Tokens issued before the switch to a context-bound AEAD are sealed
-		// with NaCl secretbox. Remove this fallback once all tokens issued by
-		// the previous version have expired.
-		var ok bool
-		dec, ok = aead.OpenLegacySecretbox(key, raw)
-		if !ok {
-			return errors.WithStack(ErrInvalidPaginationToken())
-		}
+		return errors.WithStack(ErrInvalidPaginationToken())
 	}
 
 	if err := json.Unmarshal(dec, t); err != nil {
@@ -232,11 +214,10 @@ func openAEAD(key [32]byte, raw []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, "cannot create AEAD")
 	}
-	if len(raw) < a.NonceSize() {
+	if len(raw) < a.Overhead() {
 		return nil, errors.New("ciphertext too short")
 	}
-	nonce, ciphertext := raw[:a.NonceSize()], raw[a.NonceSize():]
-	bs, err := a.Open(nil, nonce, ciphertext, []byte(pageTokenContext))
+	bs, err := a.Open(nil, nil, raw, []byte(pageTokenContext))
 	if err != nil {
 		return nil, errors.Wrap(err, "cannot open AEAD")
 	}

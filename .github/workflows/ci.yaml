@@ -79,6 +79,10 @@ jobs:
         with:
           check-latest: true
           go-version-file: go.mod
+      - name: Verify FIPS-pinned build
+        env:
+          GOFIPS140: v1.26.0
+        run: go build ./...
       - name: Test gen/go package
         run: go -C gen/go test ./...
       - name: Test Keto

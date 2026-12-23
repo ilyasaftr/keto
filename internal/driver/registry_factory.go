@@ -5,9 +5,7 @@ package driver
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
+	"crypto/mldsa"
 	"crypto/tls"
 	"fmt"
 	"os"
@@ -175,7 +173,9 @@ var sharedTestCert selfSignedCert
 
 func (s *selfSignedCert) generate() {
 	s.once.Do(func() {
-		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		// Test fixture only: ML-DSA-87, the CNSA-2.0-aligned signature
+		// algorithm, so no classical key is generated anywhere in the repo.
+		key, err := mldsa.GenerateKey(mldsa.MLDSA87())
 		if err != nil {
 			s.err = fmt.Errorf("could not create key: %v", err)
 			return
