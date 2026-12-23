@@ -193,7 +193,7 @@ func WithSelfSignedTransportCredentials() TestRegistryOption {
 		sharedTestCert.generate()
 		require.NoError(t, sharedTestCert.err)
 
-		r.grpcTransportCredentials = credentials.NewServerTLSFromCert(sharedTestCert.cert)
+		r.grpcTransportCredentials = credentials.NewTLS(&tls.Config{Certificates: []tls.Certificate{*sharedTestCert.cert}, MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.MLKEM1024}})
 	}
 }
 

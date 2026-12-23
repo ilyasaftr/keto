@@ -74,11 +74,12 @@ func UseDynamicPorts(t testing.TB, r Registry) GetAddr {
 func HTTP2TestServer(t testing.TB, handler http.Handler) (*httptest.Server, credentials.TransportCredentials) {
 	ts := httptest.NewUnstartedServer(handler)
 	ts.EnableHTTP2 = true
+	ts.TLS = &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.MLKEM1024}}
 	ts.StartTLS()
 	ts.Client()
 	t.Cleanup(ts.Close)
 
 	certPool := x509.NewCertPool()
 	certPool.AddCert(ts.Certificate())
-	return ts, credentials.NewTLS(&tls.Config{RootCAs: certPool})
+	return ts, credentials.NewTLS(&tls.Config{RootCAs: certPool, MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.MLKEM1024}})
 }
