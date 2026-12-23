@@ -76,7 +76,7 @@ func (ts *TestServer) serve(t *testing.T, serverTypes ...ServerType) {
 	for _, st := range serverTypes {
 		s := httptest.NewUnstartedServer(ts.NewHandler(t, st))
 		s.EnableHTTP2 = true
-		s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.MLKEM1024}}
+		s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.MLKEM1024, tls.X25519MLKEM768}}
 		s.StartTLS()
 		t.Cleanup(s.Close)
 

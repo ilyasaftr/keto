@@ -74,7 +74,9 @@ func UseDynamicPorts(t testing.TB, r Registry) GetAddr {
 func HTTP2TestServer(t testing.TB, handler http.Handler) (*httptest.Server, credentials.TransportCredentials) {
 	ts := httptest.NewUnstartedServer(handler)
 	ts.EnableHTTP2 = true
-	ts.TLS = &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.MLKEM1024}}
+	// Server also offers the hybrid group: the stdlib httptest client
+	// does not offer pure MLKEM1024. CNSA clients negotiate pure.
+	ts.TLS = &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.MLKEM1024, tls.X25519MLKEM768}}
 	ts.StartTLS()
 	ts.Client()
 	t.Cleanup(ts.Close)
