@@ -28,7 +28,7 @@ func (s InvertStep) Execute(ctx context.Context, req check.CheckRequest, ex chec
 		return check.Result{Err: err}
 	}
 
-	result := ex.Run(ctx, childStep, req)
+	result := ex.Run(check.WithInvertedPolarity(ctx), childStep, req)
 
 	switch result.Membership {
 	case check.IsMember:

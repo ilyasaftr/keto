@@ -102,6 +102,7 @@ func (e *Executor) NewUnionRunner(ctx context.Context) check.StepRunner {
 // CheckRelationTuple checks if the tuple's subject has the relation on the object.
 func (e *Executor) CheckRelationTuple(ctx context.Context, r *relationTuple, restDepth int) check.Result {
 	restDepth = clampDepth(ctx, e.dep, restDepth)
+	ctx = check.NewResolutionContext(ctx)
 	return e.Run(ctx, IsAllowedStep{}, check.CheckRequest{
 		Tuple:     r,
 		RestDepth: restDepth,
@@ -143,10 +144,10 @@ type stepGroup struct {
 	sem chan struct{}
 	wg  sync.WaitGroup
 
-	mu         sync.Mutex
-	result     check.Result
-	set        bool
-	limitation check.LimitationKind
+	mu          sync.Mutex
+	result      check.Result
+	set         bool
+	limitations []check.Result
 
 	mode runMode
 }
@@ -207,9 +208,13 @@ func (g *stepGroup) add(f func(context.Context) check.Result) {
 }
 
 func (g *stepGroup) AddLimitation(l check.LimitationKind) {
+	g.addLimitationResult(check.Result{Membership: check.MembershipUnknown, Limitation: l})
+}
+
+func (g *stepGroup) addLimitationResult(r check.Result) {
 	g.mu.Lock()
-	if !g.set && g.limitation == "" {
-		g.limitation = l
+	if !g.set {
+		g.limitations = append(g.limitations, r)
 	}
 	g.mu.Unlock()
 }
@@ -220,7 +225,7 @@ func (g *stepGroup) handle(r check.Result) {
 		return
 	}
 	if r.Membership == check.MembershipUnknown && r.Limitation != "" {
-		g.AddLimitation(r.Limitation)
+		g.addLimitationResult(r)
 	}
 }
 
@@ -255,8 +260,12 @@ func (g *stepGroup) Result() check.Result {
 	if !g.set {
 		if ctxErr != nil {
 			g.result = check.Result{Membership: check.MembershipUnknown, Err: ctxErr}
-		} else if g.limitation != "" {
-			g.result = check.Result{Membership: check.MembershipUnknown, Limitation: g.limitation}
+		} else if limitation, unresolved := g.unresolvedLimitation(); unresolved {
+			g.result = limitation
+		} else if decisive, ok := g.resolvedDecisiveLimitation(); ok {
+			// A branch that hit a limitation was later resolved decisively
+			// through a converging branch; its resolved result decides.
+			g.result = decisive
 		} else {
 			g.result = g.mode.NoDecisionResult()
 		}
@@ -274,4 +283,27 @@ func (g *stepGroup) trySetResult(r check.Result) bool {
 	g.set = true
 	g.result = r
 	return true
+}
+
+// unresolvedLimitation returns the first recorded limitation whose sub-check
+// was not later resolved decisively through a converging branch.
+func (g *stepGroup) unresolvedLimitation() (check.Result, bool) {
+	for _, limitation := range g.limitations {
+		_, ok := check.ResolvedResult(g.ctx, limitation.LimitationKey)
+		if !ok {
+			return limitation, true
+		}
+	}
+	return check.Result{}, false
+}
+
+// resolvedDecisiveLimitation returns a limitation branch's later resolved
+// result when that result is decisive for this group's mode.
+func (g *stepGroup) resolvedDecisiveLimitation() (check.Result, bool) {
+	for _, limitation := range g.limitations {
+		if resolved, ok := check.ResolvedResult(g.ctx, limitation.LimitationKey); ok && g.mode.IsDecisive(resolved) {
+			return resolved, true
+		}
+	}
+	return check.Result{}, false
 }

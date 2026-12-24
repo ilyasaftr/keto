@@ -27,23 +27,14 @@ func newRegistryForOPL(t *testing.T, opl string, opts ...driver.TestRegistryOpti
 	return driver.NewSqliteTestRegistry(t, append([]driver.TestRegistryOption{driver.WithNamespaces(nss)}, opts...)...)
 }
 
-// requireCyclicError asserts err is the call-limit backstop, not just any error
-// (e.g. a context cancellation), by checking its reason.
-func requireCyclicError(t *testing.T, err error) {
-	t.Helper()
-	var re interface{ Reason() string }
-	require.ErrorAs(t, err, &re)
-	require.Contains(t, re.Reason(), "cyclic permit reference")
-}
-
 func TestCallLimit(t *testing.T) {
 	t.Parallel()
 
 	type outcome int
 	const (
-		cyclicError outcome = iota
+		negationCycle outcome = iota
 		member
-		depthLimited
+		notMember
 	)
 
 	for _, tc := range []struct {
@@ -56,7 +47,7 @@ func TestCallLimit(t *testing.T) {
 		want      outcome
 	}{
 		{
-			name: "invert cycle aborts regardless of configured depth",
+			name: "invert cycle reports negation cycle regardless of configured depth",
 			opl: `
 				class User implements Namespace {}
 				class Resource implements Namespace {
@@ -68,10 +59,10 @@ func TestCallLimit(t *testing.T) {
 			opts:      []driver.TestRegistryOption{driver.WithConfig("limit.max_read_depth", 65535)},
 			check:     "Resource:doc#edit@User:alice",
 			restDepth: 65535,
-			want:      cyclicError,
+			want:      negationCycle,
 		},
 		{
-			name: "branching cycle aborts decisively",
+			name: "branching positive cycle resolves to plain deny",
 			opl: `
 				class User implements Namespace {}
 				class R implements Namespace {
@@ -83,10 +74,10 @@ func TestCallLimit(t *testing.T) {
 				}`,
 			check:     "R:x#a@User:u",
 			restDepth: 5,
-			want:      cyclicError,
+			want:      notMember,
 		},
 		{
-			name: "self-loop is bounded by RestDepth",
+			name: "self-loop resolves to plain deny",
 			opl: `
 				class User implements Namespace {}
 				class Resource implements Namespace {
@@ -96,7 +87,7 @@ func TestCallLimit(t *testing.T) {
 				}`,
 			check:     "Resource:doc#edit@User:alice",
 			restDepth: 5,
-			want:      depthLimited,
+			want:      notMember,
 		},
 		{
 			name: "legit role chain resolves",
@@ -130,16 +121,23 @@ func TestCallLimit(t *testing.T) {
 
 			assertResult := func(t *testing.T, res check.Result) {
 				switch tc.want {
-				case cyclicError:
-					requireCyclicError(t, res.Err)
+				case negationCycle:
+					// Upstream v26.3.13: a cycle under negation is a
+					// limitation, not a hard abort, so other grant paths
+					// can still answer.
+					require.NoError(t, res.Err)
 					require.Equal(t, check.MembershipUnknown, res.Membership)
+					require.Equal(t, check.LimitationNegationCycle, res.Limitation)
 				case member:
 					require.NoError(t, res.Err)
 					require.Equal(t, check.IsMember, res.Membership)
-				case depthLimited:
+				case notMember:
+					// A positive cycle grants nothing by itself and
+					// terminates as a plain deny instead of burning
+					// depth or call budget.
 					require.NoError(t, res.Err)
-					require.Equal(t, check.MembershipUnknown, res.Membership)
-					require.Equal(t, check.LimitationMaxDepthExceeded, res.Limitation)
+					require.Equal(t, check.NotMember, res.Membership)
+					require.Empty(t, res.Limitation)
 				}
 			}
 
