@@ -11,7 +11,6 @@ import (
 
 	"github.com/ory/keto/internal/check"
 	"github.com/ory/keto/internal/relationtuple"
-	"github.com/ory/keto/internal/x/graph"
 )
 
 // ExpandSubjectStep expands subject-set pointers under the tuple's relation and recursively checks each one.
@@ -60,12 +59,11 @@ func (s ExpandSubjectStep) Execute(ctx context.Context, req check.CheckRequest, 
 		return maxDepthReached(ex, req)
 	}
 
-	// Build the visited-tracking context from the current ctx so that child
-	// checks share the same visited set and prevent infinite loops.
-	var visited bool
-	visitCtx := graph.InitVisited(ctx)
-
-	runner := ex.NewUnionRunner(visitCtx)
+	// Converging branches and loops are handled by resolution state in
+	// IsAllowedStep: completed sub-checks are memoized depth-aware and
+	// cycles on the current path are recognized, so no branch here is
+	// suppressed for reaching a subject set another branch claimed first.
+	runner := ex.NewUnionRunner(ctx)
 	if maxWidth := ex.Deps().Config(ctx).MaxReadWidth(); len(results) > maxWidth {
 		ex.Deps().Logger().
 			WithField("method", "ExpandSubjectStep").
@@ -81,15 +79,6 @@ func (s ExpandSubjectStep) Execute(ctx context.Context, req check.CheckRequest, 
 	for _, result := range results {
 		if runner.Done() {
 			break
-		}
-		sub := &relationtuple.SubjectSet{
-			Namespace: result.To.Namespace,
-			Object:    result.To.Object,
-			Relation:  result.To.Relation,
-		}
-		visitCtx, visited = graph.CheckAndAddVisited(visitCtx, sub)
-		if visited {
-			continue
 		}
 		runner.Add(check.PlannedStep{
 			Step: IsAllowedStep{skipDirect: true},

@@ -16,6 +16,11 @@ type (
 		Membership Membership
 		Err        error
 		Limitation LimitationKind
+		// LimitationKey identifies the sub-check that hit Limitation, when
+		// known. If that sub-check is later resolved decisively through a
+		// converging branch with more remaining depth, aggregators ignore
+		// the limitation instead of reporting the whole check indeterminate.
+		LimitationKey *ResolutionKey
 	}
 
 	Membership int
@@ -35,6 +40,7 @@ const (
 const (
 	LimitationMaxDepthExceeded LimitationKind = "max_depth_exceeded"
 	LimitationMaxWidthExceeded LimitationKind = "max_width_exceeded"
+	LimitationNegationCycle    LimitationKind = "negation_cycle"
 )
 
 var (

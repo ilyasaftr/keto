@@ -17,10 +17,26 @@ type IsAllowedStep struct {
 
 func (IsAllowedStep) Kind() check.StepKind { return check.StepIsAllowed }
 
-func (s IsAllowedStep) Execute(ctx context.Context, req check.CheckRequest, ex check.Executor) check.Result {
+func (s IsAllowedStep) Execute(ctx context.Context, req check.CheckRequest, ex check.Executor) (result check.Result) {
 	if req.RestDepth <= 0 {
 		return maxDepthReached(ex, req)
 	}
+
+	// Depth-aware memoization and cycle detection for converging branches:
+	// a sub-check resolved with enough remaining depth is reused, one
+	// resolved with less is re-run, and a cycle on the current path is
+	// recognized instead of suppressing sibling branches.
+	ctx, resolved, finish := check.BeginResolution(ctx, check.NewResolutionKey(req.Tuple, s.skipDirect), req.RestDepth)
+	if resolved != nil {
+		return *resolved
+	}
+	defer func() {
+		if result.Membership == check.MembershipUnknown && result.Limitation != "" && result.LimitationKey == nil {
+			key := check.NewResolutionKey(req.Tuple, s.skipDirect)
+			result.LimitationKey = &key
+		}
+		finish(result)
+	}()
 
 	ex.Deps().Logger().
 		WithField("request", req.Tuple.String()).
