@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
-	"github.com/jmoiron/sqlx"
 	"github.com/ilyasaftr/pop/v6"
+	"github.com/jmoiron/sqlx"
 	"github.com/ory/x/popx"
 	"github.com/ory/x/sqlcon"
 	"github.com/pkg/errors"
