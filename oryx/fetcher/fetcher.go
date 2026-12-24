@@ -43,6 +43,11 @@ type opts struct {
 
 var ErrUnknownScheme = stderrors.New("unknown scheme")
 
+// DefaultMaxHTTPBytes bounds HTTP response bodies when no explicit limit is
+// set. URL-loaded files (for Keto: OPL namespace files) must never be read
+// unbounded into memory; upstream caps them at 5 MiB (v26.4.0).
+const DefaultMaxHTTPBytes int64 = 5 << 20
+
 // WithClient sets the http.Client the fetcher uses.
 func WithClient(hc *retryablehttp.Client) Modifier {
 	return func(o *opts) {
@@ -51,7 +56,8 @@ func WithClient(hc *retryablehttp.Client) Modifier {
 }
 
 // WithMaxHTTPMaxBytes reads at most limit bytes from the HTTP response body,
-// returning bytes.ErrToLarge if the limit would be exceeded.
+// returning bytes.ErrTooLarge if the limit would be exceeded. The default is
+// DefaultMaxHTTPBytes; passing 0 explicitly disables the bound.
 func WithMaxHTTPMaxBytes(limit int64) Modifier {
 	return func(o *opts) {
 		o.limit = limit
@@ -77,6 +83,7 @@ func WithAllowedSchemes(schemes ...string) Modifier {
 func newOpts() *opts {
 	return &opts{
 		hc:      httpx.NewResilientClient(),
+		limit:   DefaultMaxHTTPBytes,
 		schemes: []string{"http", "https", "file", "base64"},
 	}
 }
