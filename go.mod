@@ -19,13 +19,13 @@ require (
 	github.com/gofrs/uuid v4.4.0+incompatible
 	github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.3
 	github.com/hashicorp/go-retryablehttp v0.7.8
+	github.com/ilyasaftr/pop/v6 v6.4.2-0.20261224085946-b2e8b972ce7f
 	github.com/jmoiron/sqlx v1.4.0
 	github.com/ory/analytics-go/v5 v5.0.1
 	github.com/ory/graceful v0.2.0
 	github.com/ory/herodot v0.10.9-0.20260330111132-da75ef0fbc22
 	github.com/ory/jsonschema/v3 v3.0.9-0.20261013151623-53d66682fe54
 	github.com/ory/keto/gen/go v0.0.0-00010101000000-000000000000
-	github.com/ory/pop/v6 v6.4.2-0.20260714091811-7f2223c43ab6
 	github.com/ory/x v0.0.0-00010101000000-000000000000
 	github.com/pelletier/go-toml v1.9.5
 	github.com/pkg/errors v0.9.1

@@ -9,7 +9,7 @@ import (
 	"embed"
 
 	"github.com/gofrs/uuid"
-	"github.com/ory/pop/v6"
+	"github.com/ilyasaftr/pop/v6"
 	"github.com/ory/x/contextx"
 	"github.com/ory/x/logrusx"
 	"github.com/ory/x/otelx"

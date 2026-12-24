@@ -18,7 +18,7 @@ import (
 	"github.com/tidwall/sjson"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/ory/pop/v6"
+	"github.com/ilyasaftr/pop/v6"
 )
 
 type DsnT struct {

@@ -8,7 +8,7 @@ import (
 	"net/http"
 
 	"connectrpc.com/connect"
-	"github.com/ory/pop/v6"
+	"github.com/ilyasaftr/pop/v6"
 	"github.com/ory/x/healthx"
 	"github.com/ory/x/httpx"
 	"github.com/ory/x/logrusx"
