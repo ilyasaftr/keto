@@ -15,3 +15,9 @@ serve:
   write:
     host: 0.0.0.0
     port: 4467
+
+# Required to serve (no default secret). Replace with a unique random
+# secret of at least 16 characters in any real deployment.
+secrets:
+  pagination:
+    - "example-only-change-me-pagination-secret"

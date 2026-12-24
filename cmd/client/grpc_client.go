@@ -5,7 +5,6 @@ package client
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"os"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/ory/x/flagx"
+	"github.com/ory/x/tlsx"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -67,13 +67,10 @@ func (d *connectionDetails) dialOptions() (opts []grpc.DialOption) {
 	case d.noTransportSecurity:
 		opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	case d.skipHostVerification:
-		opts = append(opts, grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
-			//nolint:gosec // explicity set through scary flag
-			InsecureSkipVerify: true,
-		})))
+		opts = append(opts, grpc.WithTransportCredentials(credentials.NewTLS(tlsx.ClientTLSConfig(true))))
 	default:
 		// Defaults to the default host root CA bundle
-		opts = append(opts, grpc.WithTransportCredentials(credentials.NewTLS(nil)))
+		opts = append(opts, grpc.WithTransportCredentials(credentials.NewTLS(tlsx.ClientTLSConfig(false))))
 	}
 	if d.block {
 		opts = append(opts, grpc.WithBlock()) //nolint:staticcheck // SA1019 grpc.WithBlock is deprecated, but we actually want to block here until the connection is up.

@@ -5,6 +5,7 @@ package config
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/sha512"
 	_ "embed"
 	"encoding/json"
@@ -385,13 +386,40 @@ func (k *Config) namespaceConfig() (namespaceConfig, error) {
 	}
 }
 
-func (k *Config) PaginationEncryptionKeys() [][32]byte {
-	secrets := k.p.Strings(KeySecretsPagination)
+// MinPaginationSecretLength is the minimum length of each configured
+// pagination secret. It is the single source for this floor; the config
+// schema mirrors it for early validation.
+const MinPaginationSecretLength = 16
 
-	encryptionKeys := make([][32]byte, len(secrets))
-	for i, key := range secrets {
-		encryptionKeys[i] = sha512.Sum512_256([]byte(key))
+// paginationKeyInfo domain-separates the HKDF-SHA-512 derivation of the
+// AES-256-GCM pagination-token key from any other use of the same secret.
+const paginationKeyInfo = "keto/pagination-token/aes-256-gcm/v1"
+
+// PaginationEncryptionKeys derives the AES-256-GCM pagination-token keys
+// from the configured secrets with HKDF-SHA-512 (CNSA-2.0-aligned suite:
+// SHA-512 is the default hash/KDF). It fails closed: at least one secret of
+// at least MinPaginationSecretLength characters is required, and there is
+// no default or empty-secret fallback. The first key seals new tokens; all
+// keys are tried when opening tokens, which is what makes rotation work.
+func (k *Config) PaginationEncryptionKeys() ([][32]byte, error) {
+	secrets := k.p.Strings(KeySecretsPagination)
+	if len(secrets) == 0 {
+		return nil, errors.WithStack(herodot.ErrInternalServerError().
+			WithReasonf("%s must be set to at least one secret of at least %d characters", KeySecretsPagination, MinPaginationSecretLength))
 	}
 
-	return encryptionKeys
+	encryptionKeys := make([][32]byte, len(secrets))
+	for i, secret := range secrets {
+		if len(secret) < MinPaginationSecretLength {
+			return nil, errors.WithStack(herodot.ErrInternalServerError().
+				WithReasonf("%s[%d] must be at least %d characters", KeySecretsPagination, i, MinPaginationSecretLength))
+		}
+		derived, err := hkdf.Key(sha512.New, []byte(secret), nil, paginationKeyInfo, 32)
+		if err != nil {
+			return nil, errors.Wrap(err, "cannot derive pagination encryption key")
+		}
+		copy(encryptionKeys[i][:], derived)
+	}
+
+	return encryptionKeys, nil
 }

@@ -16,7 +16,9 @@ COPY oryx/go.sum oryx/go.sum
 COPY gen/go/go.mod gen/go/go.mod
 COPY gen/go/go.sum gen/go/go.sum
 
-ENV CGO_ENABLED=1
+# CNSA-2.0-aligned FIPS posture: pin the validated Go Cryptographic
+# Module (v1.26.0, CMVP #5581). Aligned, never "compliant".
+ENV CGO_ENABLED=1 GOFIPS140=v1.26.0
 
 RUN go mod download
 

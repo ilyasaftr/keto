@@ -75,7 +75,11 @@ namespaces:
   - id: 0
     name: videos
 
-dsn: memory`)
+dsn: memory
+
+secrets:
+  pagination:
+    - "benchmark-only-pagination-secret"`)
 	require.NoError(b, err)
 	require.NoError(b, f.Sync())
 

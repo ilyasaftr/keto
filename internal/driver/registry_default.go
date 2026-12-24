@@ -375,6 +375,13 @@ func (r *RegistryDefault) initEngines() {
 
 func (r *RegistryDefault) Init(ctx context.Context) (err error) {
 	r.init2.Do(func() {
+		// Fail closed at startup: serving without a pagination secret would
+		// issue unauthenticated page tokens. There is no default secret.
+		if _, err := r.Config(ctx).PaginationEncryptionKeys(); err != nil {
+			r.init2err = err
+			return
+		}
+
 		if err := r.InitWithoutNetworkID(ctx); err != nil {
 			r.init2err = err
 			return

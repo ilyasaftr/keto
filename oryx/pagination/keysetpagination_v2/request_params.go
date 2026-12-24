@@ -66,14 +66,24 @@ type ResponseHeaders struct {
 }
 
 // SetLinkHeader adds the Link header for the page encoded by the paginator.
-// It contains links to the first and next page, if one exists.
-func SetLinkHeader(w http.ResponseWriter, keys [][32]byte, u *url.URL, p *Paginator) {
+// It contains links to the first and next page, if one exists. It fails
+// closed when no pagination keys are configured.
+func SetLinkHeader(w http.ResponseWriter, keys [][32]byte, u *url.URL, p *Paginator) error {
 	size := p.Size()
-	link := []string{linkPart(u, "first", p.DefaultToken().Encrypt(keys), size)}
+	first, err := p.DefaultToken().Encrypt(keys)
+	if err != nil {
+		return err
+	}
+	link := []string{linkPart(u, "first", first, size)}
 	if !p.isLast {
-		link = append(link, linkPart(u, "next", p.PageToken().Encrypt(keys), size))
+		next, err := p.PageToken().Encrypt(keys)
+		if err != nil {
+			return err
+		}
+		link = append(link, linkPart(u, "next", next, size))
 	}
 	w.Header().Set("Link", strings.Join(link, ","))
+	return nil
 }
 
 func linkPart(u *url.URL, rel, token string, size int) string {
@@ -108,10 +118,14 @@ func ParseQueryParams(keys [][32]byte, q url.Values) ([]Option, error) {
 	return opts, nil
 }
 
-// ParsePageToken parses a page token from the given raw string using the provided keys.
-// If decryption fails with all provided keys (including when no keys are given), it
-// falls back to using the fallbackEncryptionKey and returns an error if that also fails.
+// ParsePageToken parses a page token from the given raw string using the
+// provided keys. It fails closed when no keys are configured: there is no
+// fallback key, so tokens sealed without a configured secret are never
+// accepted.
 func ParsePageToken(keys [][32]byte, raw string) (t PageToken, err error) {
+	if len(keys) == 0 {
+		return t, errors.WithStack(ErrNoPaginationKeys)
+	}
 	for i := range keys {
 		err = errors.WithStack(t.decrypt(keys[i], raw))
 		if errors.Is(err, ErrInvalidPaginationToken()) {
@@ -120,7 +134,5 @@ func ParsePageToken(keys [][32]byte, raw string) (t PageToken, err error) {
 		// either we successfully decrypted the token, or we got an error that is not ErrInvalidPaginationToken, in both cases we should return immediately
 		return t, err
 	}
-	// as a last resort, try the fallback key
-	err = t.decrypt(fallbackEncryptionKey, raw)
-	return t, errors.WithStack(err)
+	return t, err
 }

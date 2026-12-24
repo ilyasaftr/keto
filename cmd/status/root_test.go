@@ -6,6 +6,7 @@ package status
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"net/http/httptest"
 	"strings"
@@ -51,6 +52,7 @@ func TestStatusCmd(t *testing.T) {
 
 				s := httptest.NewUnstartedServer(ts.NewHandler(t, serverType))
 				s.EnableHTTP2 = true
+				s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.MLKEM1024, tls.X25519MLKEM768}}
 
 				startServe := make(chan struct{})
 
