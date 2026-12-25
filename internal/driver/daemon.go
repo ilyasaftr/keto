@@ -293,10 +293,12 @@ func (r *RegistryDefault) serveEndpoint(ctx context.Context, endpoint config.End
 		l = tls.NewListener(l, tlsConfig)
 	}
 	//nolint:gosec // graceful.WithDefaults already sets a timeout
+	// TLSConfig is deliberately not set on the http.Server: the listener
+	// above already terminates TLS, and setting it makes net/http HTTP/2
+	// setup clone and override CurvePreferences, dropping pure MLKEM1024.
 	restS := graceful.WithDefaults(&http.Server{
 		Handler:   router,
 		Protocols: p,
-		TLSConfig: tlsConfig,
 	})
 
 	eg := &errgroup.Group{}
