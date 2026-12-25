@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -22,7 +23,14 @@ import (
 // reused in another context (for example when it is derived from a shared
 // system secret), ciphertexts from that context are rejected as page tokens
 // and vice versa.
-const pageTokenContext = "ory/keysetpagination_v2/page_token"
+const pageTokenContext = "ory/keysetpagination_v2/page_token/v1"
+
+// pageTokenPrefix is the explicit version marker of an encrypted page
+// token. Tokens without it (the old unversioned format) are rejected, so a
+// token minted before a listing-order or token-format change fails closed
+// with "invalid pagination token" instead of paging in the old order.
+// Clients restart the listing without a page token.
+const pageTokenPrefix = "v1."
 
 type (
 	PageToken struct {
@@ -180,16 +188,19 @@ func (t *PageToken) encrypt(key [32]byte) (string, error) {
 	}
 
 	// The AEAD manages its random nonce internally and prepends it to the
-	// ciphertext (see oryx/aead).
-	return base64.URLEncoding.EncodeToString(a.Seal(nil, nil, raw, []byte(pageTokenContext))), nil
+	// ciphertext (see oryx/aead). The version marker is outside the
+	// ciphertext; the AEAD additional data also carries the version, so
+	// relabeling a token from another format version does not verify.
+	return pageTokenPrefix + base64.URLEncoding.EncodeToString(a.Seal(nil, nil, raw, []byte(pageTokenContext))), nil
 }
 
 func (t *PageToken) decrypt(key [32]byte, s string) error {
-	if s == "" {
+	encoded, ok := strings.CutPrefix(s, pageTokenPrefix)
+	if !ok || encoded == "" {
 		return errors.WithStack(ErrInvalidPaginationToken())
 	}
 
-	raw, err := base64.URLEncoding.DecodeString(s)
+	raw, err := base64.URLEncoding.DecodeString(encoded)
 	if err != nil {
 		return errors.WithStack(ErrInvalidPaginationToken())
 	}

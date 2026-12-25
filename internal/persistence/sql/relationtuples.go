@@ -15,7 +15,6 @@ import (
 	"github.com/ilyasaftr/pop/v6"
 	"github.com/ory/x/otelx"
 	keysetpagination "github.com/ory/x/pagination/keysetpagination_v2"
-	paginationplanner "github.com/ory/x/pagination/paginationplanner"
 
 	"github.com/ory/x/sqlcon"
 	"github.com/pkg/errors"
@@ -151,29 +150,112 @@ func (p *Persister) whereQuery(ctx context.Context, q *pop.Query, rq *relationtu
 	return nil
 }
 
-// buildPlannerQuery sets the pagination planner constraints.
-func buildPlannerQuery(rq *relationtuple.RelationQuery) paginationplanner.Query {
-	cs := paginationplanner.NewQuery()
+// Relation tuple listing order is deterministic and the keyset page token
+// follows exactly the same order, so walking pages yields every matching
+// tuple once, in order, with no duplicates or gaps.
+//
+// Queries without a subject (unfiltered, namespace, object and/or relation
+// listings) use the forward order:
+//
+//	namespace, object, relation, subject_id, subject_set_namespace,
+//	subject_set_object, subject_set_relation, commit_time, shard_id
+//
+// Nullable columns sort NULLS FIRST, so within one
+// namespace/object/relation group subject-set tuples (subject_id IS NULL)
+// come before subject-ID tuples. Objects (and subject-set objects and
+// subject IDs) order by their internal UUID.
+//
+// Queries with a subject use the reverse order:
+//
+//	relation, namespace, object, subject_id, subject_set_namespace,
+//	subject_set_object, subject_set_relation, commit_time, shard_id
+//
+// commit_time and shard_id are final tie-breakers in both orders; shard_id
+// is unique per network, which makes the order total even for exact
+// duplicate tuples.
+func tupleOrderColumns(subjectFiltered bool) []keysetpagination.Column {
+	asc := keysetpagination.OrderAscending
+	namespace := keysetpagination.Column{Name: "namespace", Order: asc, Value: ""}
+	object := keysetpagination.Column{Name: "object", Order: asc, Value: uuid.Nil}
+	relation := keysetpagination.Column{Name: "relation", Order: asc, Value: ""}
+	subject := []keysetpagination.Column{
+		{Name: "subject_id", Order: asc, Nullable: true},
+		{Name: "subject_set_namespace", Order: asc, Nullable: true},
+		{Name: "subject_set_object", Order: asc, Nullable: true},
+		{Name: "subject_set_relation", Order: asc, Nullable: true},
+	}
+	tieBreakers := []keysetpagination.Column{
+		{Name: "commit_time", Order: asc, Value: "1970-01-01"},
+		{Name: "shard_id", Order: asc, Value: uuid.Nil},
+	}
+
+	var cols []keysetpagination.Column
+	if subjectFiltered {
+		cols = append(cols, relation, namespace, object)
+	} else {
+		cols = append(cols, namespace, object, relation)
+	}
+	cols = append(cols, subject...)
+	cols = append(cols, tieBreakers...)
+	return cols
+}
+
+// constrainedColumns reports which order columns the query already pins with
+// an equality or IS NULL condition. Constrained columns stay in ORDER BY
+// (they are constant for the query) but are excluded from the keyset
+// predicate.
+func constrainedColumns(rq *relationtuple.RelationQuery) map[string]bool {
+	constrained := map[string]bool{}
 	if rq.Namespace != nil {
-		cs.SetEq(TupleColNamespace)
+		constrained["namespace"] = true
 	}
 	if rq.Object != nil {
-		cs.SetEq(TupleColObject)
+		constrained["object"] = true
 	}
 	if rq.Relation != nil {
-		cs.SetIsNull(TupleColRel)
+		constrained["relation"] = true
 	}
-	if s := rq.Subject; s != nil {
-		switch s.(type) {
-		case *relationtuple.SubjectID:
-			cs.SetEq(TupleColSubjectId)
-			cs.SetIsNull(TupleColSubjectSetNamespace, TupleColSubjectSetObject, TupleColSubjectSetRel)
-		case *relationtuple.SubjectSet:
-			cs.SetIsNull(TupleColSubjectId)
-			cs.SetEq(TupleColSubjectSetNamespace, TupleColSubjectSetObject, TupleColSubjectSetRel)
-		}
+	if rq.Subject != nil {
+		// whereSubject pins one subject form by equality and the other by
+		// IS NULL, so all four subject columns are constrained.
+		constrained["subject_id"] = true
+		constrained["subject_set_namespace"] = true
+		constrained["subject_set_object"] = true
+		constrained["subject_set_relation"] = true
 	}
-	return cs
+	return constrained
+}
+
+// newTuplePaginator builds the paginator for a relation tuple query. The
+// default token always comes from the query's order template, so a page
+// token minted for the other order (or for an older listing order) is
+// rejected instead of silently paging in the wrong order. The constraint
+// flags on a supplied token are normalized to the current query, so reusing
+// a token with different filters cannot drop or add keyset conditions.
+func newTuplePaginator(rq *relationtuple.RelationQuery, pageOpts ...keysetpagination.Option) (*keysetpagination.Paginator, error) {
+	cols := tupleOrderColumns(rq.Subject != nil)
+	constrained := constrainedColumns(rq)
+	for i := range cols {
+		cols[i].HasConstraint = constrained[cols[i].Name]
+	}
+	defaultToken := keysetpagination.NewPageToken(cols...)
+
+	paginator, err := keysetpagination.NewPaginator(append(pageOpts, keysetpagination.WithDefaultToken(defaultToken))...)
+	if err != nil {
+		return nil, err
+	}
+
+	tokenCols := paginator.PageToken().Columns()
+	normalized := make([]keysetpagination.Column, len(cols))
+	for i, col := range cols {
+		normalized[i] = col
+		normalized[i].Value = tokenCols[i].Value
+	}
+	return keysetpagination.NewPaginator(
+		keysetpagination.WithToken(keysetpagination.NewPageToken(normalized...)),
+		keysetpagination.WithDefaultToken(defaultToken),
+		keysetpagination.WithSize(paginator.Size()),
+	)
 }
 
 func buildDelete(nid uuid.UUID, rs []*relationtuple.RelationTuple) (query string, args []any, err error) {
@@ -247,15 +329,13 @@ func (p *Persister) GetRelationTuples(ctx context.Context, query *relationtuple.
 	ctx, span := p.d.Tracer(ctx).Tracer().Start(ctx, "persistence.sql.GetRelationTuples")
 	defer otelx.End(span, &err)
 
-	constraints := buildPlannerQuery(query)
-
 	sqlQuery := p.queryWithNetwork(ctx)
 	err = p.whereQuery(ctx, sqlQuery, query)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	paginator, err := p.planner.GetPaginator(constraints, pageOpts...)
+	paginator, err := newTuplePaginator(query, pageOpts...)
 	if err != nil {
 		return nil, nil, err
 	}
