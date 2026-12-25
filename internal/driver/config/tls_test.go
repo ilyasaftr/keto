@@ -107,7 +107,8 @@ func handshake(t *testing.T, serverCfg, clientCfg *tls.Config) (*tls.ConnectionS
 	conn, err := tls.DialWithDialer(dialer, "tcp", ln.Addr().String(), clientCfg)
 	if err != nil {
 		select {
-		case <-errCh:
+		case serverErr := <-errCh:
+			t.Logf("server handshake error (expected on client failure): %v", serverErr)
 		case <-time.After(5 * time.Second):
 		}
 		return nil, err
