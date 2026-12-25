@@ -5,6 +5,7 @@ package driver
 
 import (
 	"context"
+	"crypto/tls"
 	stderrors "errors"
 	"fmt"
 	"net"
@@ -24,7 +25,6 @@ import (
 	"github.com/ory/herodot"
 	"github.com/ory/x/healthx"
 	"github.com/ory/x/httprouterx"
-	"github.com/ory/x/logrusx"
 	"github.com/ory/x/metricsx"
 	"github.com/ory/x/otelx"
 	"github.com/ory/x/otelx/semconv"
@@ -186,7 +186,7 @@ func (r *RegistryDefault) serveRead(ctx context.Context, done chan<- struct{}) f
 
 	return func() error {
 		addr, listenFile := r.Config(ctx).ReadAPIListenOn()
-		return servePort(ctx, r.Logger().WithField("endpoint", "read"), addr, listenFile, rt, done)
+		return r.serveEndpoint(ctx, config.EndpointRead, addr, listenFile, rt, done)
 	}
 }
 
@@ -201,7 +201,7 @@ func (r *RegistryDefault) serveWrite(ctx context.Context, done chan<- struct{}) 
 
 	return func() error {
 		addr, listenFile := r.Config(ctx).WriteAPIListenOn()
-		return servePort(ctx, r.Logger().WithField("endpoint", "write"), addr, listenFile, rt, done)
+		return r.serveEndpoint(ctx, config.EndpointWrite, addr, listenFile, rt, done)
 	}
 }
 
@@ -216,7 +216,7 @@ func (r *RegistryDefault) serveOPLSyntax(ctx context.Context, done chan<- struct
 
 	return func() error {
 		addr, listenFile := r.Config(ctx).OPLSyntaxAPIListenOn()
-		return servePort(ctx, r.Logger().WithField("endpoint", "opl"), addr, listenFile, rt, done)
+		return r.serveEndpoint(ctx, config.EndpointOPLSyntax, addr, listenFile, rt, done)
 	}
 }
 
@@ -236,6 +236,14 @@ func (r *RegistryDefault) serveMetrics(ctx context.Context, done chan<- struct{}
 		l, err := listenAndWriteFile(ctx, addr, listenFile)
 		if err != nil {
 			return err
+		}
+		tlsConfig, err := r.Config(ctx).EndpointTLSConfig(ctx, config.EndpointMetrics)
+		if err != nil {
+			_ = l.Close()
+			return err
+		}
+		if tlsConfig != nil {
+			l = tls.NewListener(l, tlsConfig)
 		}
 
 		eg.Go(func() error {
@@ -265,7 +273,12 @@ func (r *RegistryDefault) serveMetrics(ctx context.Context, done chan<- struct{}
 	}
 }
 
-func servePort(ctx context.Context, log *logrusx.Logger, addr, listenFile string, router http.Handler, done chan<- struct{}) error {
+func (r *RegistryDefault) serveEndpoint(ctx context.Context, endpoint config.EndpointType, addr, listenFile string, router http.Handler, done chan<- struct{}) error {
+	log := r.Logger().WithField("endpoint", string(endpoint))
+	tlsConfig, err := r.Config(ctx).EndpointTLSConfig(ctx, endpoint)
+	if err != nil {
+		return err
+	}
 	l, err := listenAndWriteFile(ctx, addr, listenFile)
 	if err != nil {
 		return err
@@ -276,7 +289,13 @@ func servePort(ctx context.Context, log *logrusx.Logger, addr, listenFile string
 	// For gRPC clients, it's convenient to support HTTP/2 without TLS.
 	p.SetUnencryptedHTTP2(true)
 	p.SetHTTP2(true)
+	if tlsConfig != nil {
+		l = tls.NewListener(l, tlsConfig)
+	}
 	//nolint:gosec // graceful.WithDefaults already sets a timeout
+	// TLSConfig is deliberately not set on the http.Server: the listener
+	// above already terminates TLS, and setting it makes net/http HTTP/2
+	// setup clone and override CurvePreferences, dropping pure MLKEM1024.
 	restS := graceful.WithDefaults(&http.Server{
 		Handler:   router,
 		Protocols: p,
