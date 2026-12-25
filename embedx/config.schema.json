@@ -75,6 +75,21 @@
               "$ref": "#/definitions/tlsxSource"
             }
           ]
+        },
+        "client_ca": {
+          "title": "Client CA (PEM)",
+          "description": "CA bundle used to verify client certificates when client_auth is optional or required.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/tlsxSource"
+            }
+          ]
+        },
+        "client_auth": {
+          "title": "Client Certificate Authentication",
+          "description": "none: no client certificate. optional: verify a client certificate when presented (default when client_ca is set). required: reject connections without a valid client certificate.",
+          "type": "string",
+          "enum": ["none", "optional", "required"]
         }
       }
     },
