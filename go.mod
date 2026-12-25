@@ -19,7 +19,7 @@ require (
 	github.com/gofrs/uuid v4.4.0+incompatible
 	github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.3
 	github.com/hashicorp/go-retryablehttp v0.7.8
-	github.com/ilyasaftr/pop/v6 v6.4.2-0.20261224085946-b2e8b972ce7f
+	github.com/ilyasaftr/pop/v6 v6.4.2-0.20261225022626-d0c47ff508d8
 	github.com/jmoiron/sqlx v1.4.0
 	github.com/ory/analytics-go/v5 v5.0.1
 	github.com/ory/graceful v0.2.0
