@@ -106,7 +106,7 @@ func handshake(t *testing.T, serverCfg, clientCfg *tls.Config) (*tls.ConnectionS
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	conn, err := tls.DialWithDialer(dialer, "tcp", ln.Addr().String(), clientCfg)
 	if err != nil {
-		<-errCh
+		_ = <-errCh
 		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
