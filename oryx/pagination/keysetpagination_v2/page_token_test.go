@@ -41,3 +41,48 @@ func TestPageTokenRejectsWrongKey(t *testing.T) {
 	_, err = ParsePageToken([][32]byte{other}, enc)
 	assert.Error(t, err)
 }
+
+func TestPageTokenHasVersionPrefix(t *testing.T) {
+	var key [32]byte
+	key[0] = 1
+	enc, err := NewPageToken(Column{Name: "id", Order: OrderAscending, Value: "abc"}).Encrypt([][32]byte{key})
+	require.NoError(t, err)
+	assert.True(t, len(enc) > 3 && enc[:3] == "v1.", "token %q must carry the v1. version marker", enc)
+}
+
+func TestPageTokenRejectsUnversionedToken(t *testing.T) {
+	var key [32]byte
+	key[0] = 1
+	enc, err := NewPageToken(Column{Name: "id", Order: OrderAscending, Value: "abc"}).Encrypt([][32]byte{key})
+	require.NoError(t, err)
+
+	// The old unversioned format is the same ciphertext without the marker.
+	_, err = ParsePageToken([][32]byte{key}, enc[3:])
+	assert.Error(t, err)
+
+	// A marker for another version is rejected as well.
+	_, err = ParsePageToken([][32]byte{key}, "v2."+enc[3:])
+	assert.Error(t, err)
+	_, err = ParsePageToken([][32]byte{key}, "v1.")
+	assert.Error(t, err)
+}
+
+func TestPageTokenRejectsTamperedToken(t *testing.T) {
+	var key [32]byte
+	key[0] = 1
+	enc, err := NewPageToken(Column{Name: "id", Order: OrderAscending, Value: "abc"}).Encrypt([][32]byte{key})
+	require.NoError(t, err)
+
+	tampered := []byte(enc)
+	// Flip a ciphertext character well past the version marker and nonce.
+	if tampered[len(tampered)-2] == 'A' {
+		tampered[len(tampered)-2] = 'B'
+	} else {
+		tampered[len(tampered)-2] = 'A'
+	}
+	_, err = ParsePageToken([][32]byte{key}, string(tampered))
+	assert.Error(t, err)
+
+	_, err = ParsePageToken([][32]byte{key}, enc[:len(enc)-4])
+	assert.Error(t, err)
+}
